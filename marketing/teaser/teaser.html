@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8" />
+<title>KiraGo teaser</title>
+<!--
+  Deterministic 20-second teaser. Every frame is a pure function of time:
+  window.render(t) positions everything for t seconds, so render.mjs can
+  capture frame-perfect video at any resolution.
+  ?format=landscape (1920x1080) | ?format=portrait (1080x1920)
+-->
+<style>
+  :root {
+    --bg: #f5f4ef;
+    --panel: #eceae3;
+    --ink: #121a15;
+    --muted: #6b736d;
+    --green: #1f5c43;
+    --green-2: #2a8a5c;
+    --green-soft: #e3efe8;
+    --blue: #3556a8;
+    --blue-soft: #e7ecf8;
+    --gold: #c9a96e;
+    --warn: #b45309;
+    --line: #e4e2da;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: "Inter", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11"; }
+  .tab { font-variant-numeric: tabular-nums; }
+
+  #stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .55; }
+  .blob.a { width: 900px; height: 900px; background: #dcebe2; left: -300px; top: -350px; }
+  .blob.b { width: 700px; height: 700px; background: #efe6d3; right: -250px; bottom: -300px; }
+
+  .scene { position: absolute; inset: 0; opacity: 0; will-change: opacity, transform; }
+
+  /* ---------- shared copy ---------- */
+  .eyebrow { font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--green); font-size: 22px; }
+  .h1 { font-family: "Inter Display", "Inter", sans-serif; font-weight: 600; letter-spacing: -0.045em; line-height: .98; font-size: 104px; }
+  .h1 .acc { color: var(--green-2); display: block; }
+  .body { color: var(--muted); font-size: 30px; line-height: 1.45; max-width: 640px; }
+  .ticks { display: grid; gap: 18px; margin-top: 8px; }
+  .tick { display: flex; align-items: center; gap: 16px; font-size: 27px; font-weight: 500; }
+  .tick i { width: 34px; height: 34px; border-radius: 50%; background: var(--green-2); display: grid; place-items: center; flex: none; }
+  .tick i svg { width: 18px; height: 18px; }
+
+  /* ---------- layout: landscape ---------- */
+  .landscape .split { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 70px; align-items: center; height: 100%; padding: 90px 100px; }
+  .landscape .copy { display: grid; gap: 30px; align-content: center; }
+  .landscape .panel { height: 100%; border-radius: 48px; background: var(--panel); position: relative; overflow: hidden; display: grid; place-items: center; }
+
+  /* ---------- layout: portrait ---------- */
+  .portrait .split { display: grid; grid-template-rows: auto 1fr; gap: 56px; height: 100%; padding: 150px 80px 130px; }
+  .portrait .copy { display: grid; gap: 26px; }
+  .portrait .h1 { font-size: 108px; }
+  .portrait .body { font-size: 32px; }
+  .portrait .panel { border-radius: 48px; background: var(--panel); position: relative; overflow: hidden; display: grid; place-items: center; }
+
+  /* ---------- intro / outro ---------- */
+  .center { height: 100%; display: grid; place-items: center; text-align: center; align-content: center; gap: 34px; padding: 80px; }
+  .mark { width: 170px; height: 170px; }
+  .word { font-family: "Inter Display", sans-serif; font-weight: 700; letter-spacing: -0.04em; font-size: 120px; line-height: 1; }
+  .word b { color: var(--green-2); font-weight: 700; }
+  .chips { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+  .chip { padding: 16px 28px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 28px; font-weight: 600; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 30px rgba(20,40,30,.06); }
+  .chip svg { width: 26px; height: 26px; color: var(--green-2); }
+  .url { margin-top: 6px; display: inline-flex; align-items: center; gap: 14px; padding: 22px 38px; border-radius: 999px; background: var(--green); color: #f4faf6; font-size: 34px; font-weight: 600; box-shadow: 0 20px 50px rgba(31,92,67,.3); }
+  .small { color: var(--muted); font-size: 26px; }
+
+  /* ---------- cards ---------- */
+  .card { background: #fff; border-radius: 30px; box-shadow: 0 30px 80px rgba(20,40,30,.12), 0 2px 6px rgba(20,40,30,.05); border: 1px solid #ecebe5; }
+
+  /* receipt */
+  .receipt { position: absolute; width: 470px; padding: 40px 38px 46px; background: #fffdf8; border-radius: 10px; font-family: "JetBrains Mono", monospace; font-size: 22px; color: #2f2f2f; box-shadow: 0 30px 70px rgba(30,30,20,.16); }
+  .receipt .rh { text-align: center; font-weight: 700; font-size: 26px; letter-spacing: .04em; }
+  .receipt .rs { text-align: center; font-size: 17px; color: #777; margin: 6px 0 22px; }
+  .receipt .ln { display: flex; justify-content: space-between; padding: 7px 10px; margin: 0 -10px; border-radius: 8px; position: relative; }
+  .receipt .sep { border-top: 2px dashed #ccc; margin: 14px 0; }
+  .receipt .bad { color: #9a9a9a; }
+  .receipt .strike { position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: #c2410c; transform-origin: left; }
+  .receipt .hl { position: absolute; inset: 0; border-radius: 8px; border: 3px solid var(--green-2); background: rgba(42,138,92,.10); }
+  .tag { position: absolute; left: calc(100% + 18px); top: 50%; transform: translateY(-50%); font-family: "Inter", sans-serif; font-size: 18px; font-weight: 600; padding: 7px 14px; border-radius: 999px; white-space: nowrap; }
+  .tag.no { background: #fde8dc; color: #c2410c; }
+  .tag.yes { background: var(--green-2); color: #fff; }
+  .beam { position: absolute; left: -20px; right: -20px; height: 90px; background: linear-gradient(180deg, rgba(42,138,92,0), rgba(42,138,92,.28) 70%, rgba(42,138,92,.9) 100%); border-bottom: 3px solid var(--green-2); pointer-events: none; }
+
+  .result { position: absolute; width: 520px; padding: 30px 32px; display: grid; gap: 20px; }
+  .result .top { display: flex; align-items: center; gap: 16px; }
+  .ico { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; flex: none; }
+  .ico svg { width: 30px; height: 30px; }
+  .ico.g { background: var(--green-soft); color: var(--green); }
+  .ico.b { background: var(--blue-soft); color: var(--blue); }
+  .rt { font-size: 28px; font-weight: 600; }
+  .rsub { font-size: 20px; color: var(--muted); margin-top: 2px; display: flex; gap: 10px; align-items: center; }
+  .badge { font-size: 16px; font-weight: 600; padding: 4px 12px; border-radius: 999px; }
+  .badge.p { background: var(--green-soft); color: var(--green); }
+  .badge.c { background: var(--blue-soft); color: var(--blue); }
+  .amt { font-family: "Inter Display", sans-serif; font-size: 64px; font-weight: 600; letter-spacing: -0.03em; }
+  .btn { height: 66px; border-radius: 999px; background: var(--green); color: #fff; font-size: 24px; font-weight: 600; display: grid; place-items: center; }
+  .ok { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; color: var(--green-2); }
+
+  /* voice */
+  .vcard { position: absolute; width: 640px; padding: 44px 40px; display: grid; justify-items: center; gap: 26px; }
+  .mic { width: 150px; height: 150px; border-radius: 50%; background: var(--green); display: grid; place-items: center; position: relative; color: #fff; box-shadow: 0 20px 40px rgba(31,92,67,.35); }
+  .mic svg { width: 64px; height: 64px; }
+  .ring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--green-2); }
+  .wave { display: flex; gap: 8px; align-items: center; height: 70px; }
+  .wave span { width: 10px; border-radius: 6px; background: var(--green-2); }
+  .bubble { font-size: 30px; line-height: 1.35; text-align: center; font-style: italic; color: #26302a; min-height: 82px; max-width: 540px; }
+  .caret { display: inline-block; width: 3px; height: 1em; background: var(--green-2); vertical-align: -0.12em; margin-left: 2px; }
+  .proposal { position: absolute; width: 660px; padding: 28px 30px; display: grid; gap: 18px; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kv div { background: #f5f4ef; border-radius: 16px; padding: 12px 16px; }
+  .kv small { display: block; font-size: 15px; color: var(--muted); }
+  .kv b { font-size: 21px; font-weight: 600; }
+
+  /* wallets */
+  .wallets { position: absolute; display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .wallet { border-radius: 30px; padding: 28px 30px; color: #fff; height: 230px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; position: relative; box-shadow: 0 24px 60px rgba(20,40,30,.22); }
+  .wallet.p { background: linear-gradient(145deg,#1b5a40,#123f2d 60%,#0d3123); }
+  .wallet.c { background: linear-gradient(145deg,#2f4a8a,#21376b 60%,#192a54); }
+  .wallet .wl { font-size: 21px; opacity: .85; font-weight: 500; display: flex; align-items: center; gap: 10px; }
+  .wallet .wl svg { width: 22px; height: 22px; }
+  .wallet .cap { font-size: 15px; letter-spacing: .14em; opacity: .65; font-weight: 600; }
+  .wallet .wv { font-family: "Inter Display", sans-serif; font-size: 50px; font-weight: 600; letter-spacing: -0.03em; }
+  .wallet .glow { position: absolute; width: 220px; height: 220px; border-radius: 50%; background: rgba(255,255,255,.12); right: -60px; top: -80px; filter: blur(20px); }
+  .list { position: absolute; padding: 10px 30px; }
+  .row { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: 18px; padding: 20px 0; border-bottom: 1px solid #efeee8; }
+  .row:last-child { border-bottom: 0; }
+  .row .d { color: var(--muted); font-size: 21px; }
+  .row .m { font-size: 23px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+  .row .s { font-size: 18px; color: var(--muted); margin-top: 3px; }
+  .row .a { font-size: 24px; font-weight: 600; text-align: right; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="blob a"></div>
+  <div class="blob b"></div>
+
+  <!-- S1: intro -->
+  <section class="scene" id="s1">
+    <div class="center">
+      <svg class="mark rv" data-d="0.1" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#1f5c43"/><path d="M20 16v32M20 33l15-17M26 27l13 21" stroke="#f4faf6" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="46" cy="18" r="5" fill="#c9a96e"/></svg>
+      <div class="eyebrow rv" data-d="0.35">Penjejak perbelanjaan harian</div>
+      <div class="h1 rv" data-d="0.5">Rekod belanja<span class="acc">dalam 3 saat.</span></div>
+      <div class="chips">
+        <div class="chip rv" data-d="1.1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>Snap it</div>
+        <div class="chip rv" data-d="1.3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>Say it</div>
+        <div class="chip rv" data-d="1.5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>Track it</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S2: scan -->
+  <section class="scene" id="s2">
+    <div class="split">
+      <div class="copy">
+        <div class="eyebrow rv" data-d="0.15">01 · Imbas resit</div>
+        <div class="h1 rv" data-d="0.3">Snap resit.<span class="acc">Jumlah terus terisi.</span></div>
+        <div class="body rv" data-d="0.55">Baca jumlah akhir sebenar — bukan subtotal, tunai atau baki.</div>
+      </div>
+      <div class="panel" id="p2">
+        <div class="receipt" id="rc">
+          <div class="rh">MYDIN MART</div>
+          <div class="rs">14/11/2026 · 18:42</div>
+          <div class="ln"><span>Milo 1kg</span><span>25.90</span></div>
+          <div class="ln"><span>Beras 5kg</span><span>24.10</span></div>
+          <div class="sep"></div>
+          <div class="ln" id="l-sub"><span>SUBTOTAL</span><span>50.00</span><i class="strike"></i><b class="tag no">Bukan jumlah akhir</b></div>
+          <div class="ln"><span>SST 6%</span><span>3.00</span></div>
+          <div class="ln" id="l-tot" style="font-weight:700"><i class="hl"></i><span>TOTAL</span><span>53.00</span><b class="tag yes">Jumlah akhir ✓</b></div>
+          <div class="ln" id="l-cash"><span>CASH</span><span>100.00</span><i class="strike"></i><b class="tag no">Tunai</b></div>
+          <div class="ln" id="l-chg"><span>CHANGE</span><span>47.00</span><i class="strike"></i><b class="tag no">Baki</b></div>
+          <div class="beam" id="beam"></div>
+        </div>
+        <div class="result card" id="res">
+          <div class="top">
+            <div class="ico g"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg></div>
+            <div style="flex:1"><div class="rt">MYDIN MART</div><div class="rsub"><span class="badge p">Peribadi</span>Groceries · 14 Nov</div></div>
+          </div>
+          <div style="display:flex;align-items:end;justify-content:space-between">
+            <div class="amt tab">RM53.00</div>
+            <div class="ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>Disemak</div>
+          </div>
+          <div class="btn">Simpan</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S3: voice -->
+  <section class="scene" id="s3">
+    <div class="split">
+      <div class="copy">
+        <div class="eyebrow rv" data-d="0.15">02 · Suara</div>
+        <div class="h1 rv" data-d="0.3">Sebut je.<span class="acc">BM, English, campur.</span></div>
+        <div class="body rv" data-d="0.55">Cakap macam biasa. KiraGo faham jumlah, tarikh, kedai dan kategori.</div>
+      </div>
+      <div class="panel" id="p3">
+        <div class="vcard card" id="vc">
+          <div class="mic" id="mic"><i class="ring" id="r1"></i><i class="ring" id="r2"></i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></div>
+          <div class="wave" id="wave"></div>
+          <div class="bubble" id="tx"></div>
+        </div>
+        <div class="proposal card" id="prop">
+          <div class="top" style="display:flex;align-items:center;gap:16px">
+            <div class="ico g"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg></div>
+            <div style="flex:1;min-width:0"><div class="rt" style="white-space:nowrap">Groceries at Lotus</div><div class="rsub"><span class="badge p">Peribadi</span>Untuk disemak</div></div>
+            <div class="amt tab" style="font-size:46px">RM85.00</div>
+          </div>
+          <div class="kv"><div><small>Tarikh</small><b>Semalam</b></div><div><small>Kategori</small><b>Groceries</b></div><div><small>Kedai</small><b>Lotus</b></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S4: two wallets -->
+  <section class="scene" id="s4">
+    <div class="split">
+      <div class="copy">
+        <div class="eyebrow rv" data-d="0.15">03 · Peribadi & Syarikat</div>
+        <div class="h1 rv" data-d="0.3">Dua dompet.<span class="acc">Satu app.</span></div>
+        <div class="body rv" data-d="0.55">Belanja peribadi dan syarikat sentiasa berasingan — jumlah dikemas kini serta-merta.</div>
+      </div>
+      <div class="panel" id="p4">
+        <div class="wallets" id="wl">
+          <div class="wallet p"><i class="glow"></i><div class="wl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Peribadi</div><div><div class="cap">JUMLAH BULAN INI</div><div class="wv tab" id="vp">RM0.00</div></div></div>
+          <div class="wallet c"><i class="glow"></i><div class="wl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>Syarikat</div><div><div class="cap">JUMLAH BULAN INI</div><div class="wv tab" id="vc2">RM0.00</div></div></div>
+        </div>
+        <div class="list card" id="ls">
+          <div class="row rw"><div class="d tab">09-12-2026</div><div><div class="m">Lotus's <span class="badge p">Peribadi</span></div><div class="s">Groceries</div></div><div class="a tab">RM85.00</div></div>
+          <div class="row rw"><div class="d tab">09-12-2026</div><div><div class="m">Kedai Kotak KL <span class="badge c">Syarikat</span></div><div class="s">Packaging</div></div><div class="a tab">RM240.00</div></div>
+          <div class="row rw"><div class="d tab">08-12-2026</div><div><div class="m">Petronas <span class="badge p">Peribadi</span></div><div class="s">Transport</div></div><div class="a tab">RM50.00</div></div>
+          <div class="row rw"><div class="d tab">08-12-2026</div><div><div class="m">J&amp;T Express <span class="badge c">Syarikat</span></div><div class="s">Shipping</div></div><div class="a tab">RM18.00</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S5: outro -->
+  <section class="scene" id="s5">
+    <div class="center">
+      <svg class="mark rv" data-d="0.1" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#1f5c43"/><path d="M20 16v32M20 33l15-17M26 27l13 21" stroke="#f4faf6" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="46" cy="18" r="5" fill="#c9a96e"/></svg>
+      <div class="word rv" data-d="0.25">Kira<b>Go</b></div>
+      <div class="h1 rv" data-d="0.45" style="font-size:64px;font-weight:500;color:var(--muted)">Snap it. Say it. Track it.</div>
+      <div class="rv" data-d="0.8"><span class="url">kiragolive.vercel.app</span></div>
+      <div class="small rv" data-d="1.05">Bahasa Melayu &amp; English · Pasang di telefon (PWA)</div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const FORMAT = params.get("format") === "portrait" ? "portrait" : "landscape";
+  const stage = document.getElementById("stage");
+  stage.classList.add(FORMAT);
+  const PORTRAIT = FORMAT === "portrait";
+
+  // ---- timeline (seconds) ----
+  const SCENES = [
+    { id: "s1", start: 0.0, end: 3.4 },
+    { id: "s2", start: 3.4, end: 8.4 },
+    { id: "s3", start: 8.4, end: 13.0 },
+    { id: "s4", start: 13.0, end: 17.4 },
+    { id: "s5", start: 17.4, end: 20.0, last: true },
+  ];
+  const FADE = 0.45;
+
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const prog = (t, s, d) => clamp((t - s) / d);
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const back = (x) => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+  const $ = (id) => document.getElementById(id);
+  const set = (el, o) => { for (const k in o) el.style[k] = o[k]; };
+  const rm = (cents) => "RM" + Math.floor(cents / 100).toLocaleString("en-MY") + "." + String(cents % 100).padStart(2, "0");
+
+  // ---- portrait-specific geometry ----
+  function layout() {
+    // Panels: content positioned relative to panel center
+    const VS = PORTRAIT ? 1.14 : 1;
+    const place = (el, x, y, s = 1) => set(el, { left: "50%", top: "50%", transform: `translate(-50%,-50%) translate(${x * VS}px,${y * VS}px) scale(${s * VS})` });
+    if (PORTRAIT) {
+      document.querySelectorAll(".h1").forEach((h) => { if (!h.style.fontSize) h.style.fontSize = "100px"; });
+    }
+    return place;
+  }
+  const place = layout();
+
+  // waveform bars
+  const wave = $("wave");
+  for (let i = 0; i < 28; i++) wave.appendChild(document.createElement("span"));
+  const bars = [...wave.children];
+  const TEXT = "“Semalam beli barang dapur RM85 dekat Lotus”";
+
+  function reveal(scene, local) {
+    scene.querySelectorAll(".rv").forEach((el) => {
+      const d = parseFloat(el.dataset.d || "0");
+      const p = easeOut(prog(local, d, 0.7));
+      set(el, { opacity: p, transform: `translateY(${(1 - p) * 34}px)` });
+    });
+  }
+
+  function sceneAlpha(sc, t) {
+    const inP = easeOut(prog(t, sc.start, FADE));
+    const outP = sc.last ? 0 : easeInOut(prog(t, sc.end - FADE, FADE));
+    return { a: inP * (1 - outP), out: outP };
+  }
+
+  window.render = function (t) {
+    for (const sc of SCENES) {
+      const el = $(sc.id);
+      const visible = t >= sc.start - 0.01 && t <= sc.end + 0.01;
+      if (!visible) { el.style.opacity = 0; el.style.visibility = "hidden"; continue; }
+      el.style.visibility = "visible";
+      const { a, out } = sceneAlpha(sc, t);
+      el.style.opacity = a;
+      el.style.transform = `translateX(${-out * 60}px) scale(${1 - out * 0.02})`;
+      const local = t - sc.start;
+      reveal(el, local);
+      ({ s1, s2, s3, s4, s5 })[sc.id](local, el);
+    }
+  };
+
+  function s1() {}
+  function s5() {}
+
+  function panelIn(panel, local) {
+    const p = easeOut(prog(local, 0.2, 0.8));
+    set(panel, { opacity: p, transform: `translateY(${(1 - p) * 50}px) scale(${0.96 + 0.04 * p})` });
+  }
+
+  function s2(local) {
+    panelIn($("p2"), local);
+    const rc = $("rc");
+    const res = $("res");
+    // receipt drops in, slightly tilted, then the result card covers its lower part
+    const pr = back(prog(local, 0.45, 0.8));
+    const shift = easeInOut(prog(local, 3.0, 0.6));
+    const rx = PORTRAIT ? -110 : -120 - shift * 40;
+    const ry = PORTRAIT ? -20 - shift * 110 : -10 - shift * 110;
+    place(rc, rx, ry + (1 - pr) * 120, (PORTRAIT ? 1.0 : 0.95) - shift * 0.05);
+    rc.style.opacity = clamp(pr * 1.5);
+    rc.style.transform += ` rotate(${-3 * (1 - shift * 0.4)}deg)`;
+    // scanning beam
+    const b = prog(local, 1.05, 1.3);
+    set($("beam"), { top: `${-90 + b * (rc.offsetHeight + 40)}px`, opacity: b > 0 && b < 1 ? 1 : 0 });
+    // classify lines
+    const mark = (id, at) => {
+      const p = easeOut(prog(local, at, 0.35));
+      const line = $(id);
+      const strike = line.querySelector(".strike");
+      const tag = line.querySelector(".tag");
+      if (strike) { strike.style.transform = `scaleX(${p})`; line.classList.toggle("bad", p > 0.5); }
+      if (tag) set(tag, { opacity: p, transform: `translateY(-50%) translateX(${(1 - p) * -16}px)` });
+      const hl = line.querySelector(".hl");
+      if (hl) set(hl, { opacity: p, transform: `scale(${0.96 + 0.04 * p})` });
+    };
+    mark("l-sub", 2.3);
+    mark("l-cash", 2.5);
+    mark("l-chg", 2.65);
+    mark("l-tot", 2.85);
+    // result card
+    const r = back(prog(local, 3.25, 0.7));
+    place(res, PORTRAIT ? 70 : 150, PORTRAIT ? 290 + (1 - r) * 80 : 250 + (1 - r) * 80);
+    res.style.opacity = clamp(r * 1.4);
+  }
+
+  function s3(local) {
+    panelIn($("p3"), local);
+    const vc = $("vc");
+    const prop = $("prop");
+    const lift = easeInOut(prog(local, 2.9, 0.6));
+    place(vc, 0, PORTRAIT ? -170 * lift - 30 : -170 * lift);
+    vc.style.opacity = easeOut(prog(local, 0.35, 0.6));
+    // mic pulse while listening
+    const listening = local > 0.7 && local < 2.7;
+    [$("r1"), $("r2")].forEach((r, i) => {
+      const ph = ((local * 0.9 + i * 0.5) % 1);
+      set(r, { transform: `scale(${1 + ph * 0.7})`, opacity: listening ? (1 - ph) * 0.8 : 0 });
+    });
+    bars.forEach((bar, i) => {
+      const amp = listening ? 0.25 + 0.75 * Math.abs(Math.sin(local * 7 + i * 0.7) * Math.sin(local * 3.1 + i * 0.33)) : 0.12;
+      bar.style.height = `${8 + amp * 62}px`;
+      bar.style.opacity = listening ? 1 : 0.35;
+    });
+    // typewriter transcript
+    const n = Math.floor(clamp((local - 0.9) / 1.6) * TEXT.length);
+    const caret = local > 0.8 && local < 2.9 && Math.floor(local * 3) % 2 === 0;
+    $("tx").innerHTML = TEXT.slice(0, n) + (caret ? '<span class="caret"></span>' : "");
+    // proposal card
+    const p = back(prog(local, 3.0, 0.7));
+    place(prop, 0, PORTRAIT ? 250 + (1 - p) * 80 : 235 + (1 - p) * 80);
+    prop.style.opacity = clamp(p * 1.4);
+  }
+
+  function s4(local) {
+    panelIn($("p4"), local);
+    const wl = $("wl");
+    const ls = $("ls");
+    const w = PORTRAIT ? 760 : 820;
+    wl.style.width = `${w}px`;
+    ls.style.width = `${w}px`;
+    const pw = back(prog(local, 0.4, 0.7));
+    place(wl, 0, (PORTRAIT ? -250 : -190) + (1 - pw) * 60);
+    wl.style.opacity = clamp(pw * 1.4);
+    const k = easeOut(prog(local, 0.7, 1.6));
+    $("vp").textContent = rm(Math.round(128450 * k / 5) * 5);
+    $("vc2").textContent = rm(Math.round(392000 * k / 5) * 5);
+    const pl = easeOut(prog(local, 1.1, 0.6));
+    place(ls, 0, (PORTRAIT ? 170 : 160) + (1 - pl) * 40);
+    ls.style.opacity = pl;
+    ls.querySelectorAll(".rw").forEach((row, i) => {
+      const p = easeOut(prog(local, 1.35 + i * 0.22, 0.55));
+      set(row, { opacity: p, transform: `translateX(${(1 - p) * 40}px)` });
+    });
+  }
+
+  window.DURATION = 20;
+  document.fonts.ready.then(() => { window.READY = true; render(params.has("t") ? parseFloat(params.get("t")) : 0); });
+</script>
+</body>
+</html>
